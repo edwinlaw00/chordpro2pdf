@@ -1,0 +1,36 @@
+{
+  "sections": {
+    "chorus": {
+      "background": "#fdf6e3",
+      "border": "#c9a227"
+    },
+    "default": {
+      "background": "#fdecec",
+      "border": "#b91c1c"
+    },
+    "intro": {
+      "background": "#f1f5f9",
+      "border": "#64748b"
+    },
+    "transition": {
+      "background": "#f1f5f9",
+      "border": "#64748b"
+    },
+    "verse": {
+      "background": "#e6f2e8",
+      "border": "#2e7d32"
+    },
+    "bridge": {
+      "background": "#e1f5fe",
+      "border": "#0277bd"
+    }
+  },
+  "chord": "#b91c1c",
+  "lyric": "#111111",
+  "title": "#111111",
+  "subtitle": "#555555",
+  "meta": "#333333",
+  "section_header": "#14532d",
+  "remark": "#9f1239",
+  "header_rule": "#c9a227"
+}
