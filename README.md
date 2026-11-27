@@ -16,7 +16,8 @@ set converter that merges a whole set into one PDF.
 
 | Script | Purpose |
 |---|---|
-| `chordpro2pdf_v3.py` | Current converter (default). |
+| `chordpro2pdf_v3_1.py` | Current converter (default). |
+| `chordpro2pdf_v3.py` | Previous converter version, kept as fallback. |
 | `chordpro2pdf_v2.py` | Previous converter version, kept as fallback. |
 | `chordpro2pdf.py` / `chordpro2pdf_v1.py` | Original v1 converter, preserved unchanged. |
 | `fit1page.py` (+ `convert_fit.sh`) | Fit a song to exactly one page, scaling fonts; tries larger sizes first so short songs fill the page. |
@@ -29,7 +30,7 @@ set converter that merges a whole set into one PDF.
 
 ```sh
 # Single song (1, 2, or auto columns; default auto)
-python chordpro2pdf_v3.py song.cho [1|2|auto]
+python chordpro2pdf_v3_1.py song.cho [1|2|auto]
 
 # Fit to one page
 ./convert_fit.sh song.cho [1|2|auto]
@@ -43,8 +44,14 @@ python transpose_cho.py song.cho TARGET_KEY [output.cho]
 
 ## Notes
 
-- Only sections introduced by `{c: Section Name}` are rendered; other
-  `{...}` lines are treated as metadata or skipped.
+- Sections are introduced by `{c: Section Name}` or formal ChordPro
+  directives (`{start_of_verse: Verse 1}`, `{start_of_chorus}`,
+  `{soc}`/`{sov}`/`{sob}`, ...); other `{...}` lines are treated as
+  metadata or skipped. A file with no sections reports an error.
+- The subtitle line shows the artist name followed by
+  `(Lyricist: ... / Composer: ...)` when those credits exist; long
+  subtitles wrap, and Key / BPM / Time stays bottom-aligned beside
+  them (or beside the title when there is no subtitle).
 - A line entirely in `(parentheses)` becomes an italic remark after
   the section box. A trailing `(Last updated: ...)` remark (with an
   optional `(by ...)` line) is moved to the header instead.
@@ -67,3 +74,9 @@ python transpose_cho.py song.cho TARGET_KEY [output.cho]
   chords/headers, rounded bordered boxes, title spacing, dedicated
   Bridge colour, "Last updated" header line, `>` in comments rendered
   as ▶, fill-the-page scaling with line-overflow protection.
+- **v3.1** — dynamic header height (long titles/subtitles wrap
+  instead of clipping), formal ChordPro section directives, clear
+  error when no sections are found, `>` inside `<...>` comment
+  brackets kept literal, header right cell widens so Key/BPM/Time
+  never folds, subtitle format "Name (Lyricist: .. / Composer: ..)"
+  with bottom-justified Key/BPM/Time.
