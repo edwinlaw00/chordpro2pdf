@@ -11,11 +11,18 @@ set converter that merges a whole set into one PDF.
 - Noto Sans TC fonts — `NotoSansTC-Regular.ttf` and
   `NotoSansTC-Bold.ttf` (free from Google Fonts) placed next to the
   scripts. Without them, CJK lyrics render as blocks.
+- Optional, for `chordpro2pdf_v3_4.py` jianpu rendering only:
+  `pip install uharfbuzz`, plus the JianpuASCII font
+  (`JianpuASCII.ttf`, OFL-licensed, from
+  github.com/RobertWinslow/jianpu-ascii-font) placed next to the
+  scripts. Without them, v3.4 falls back to plain rendering with a
+  warning.
 
 ## Scripts
 
 | Script | Purpose |
 |---|---|
+| `chordpro2pdf_v3_4.py` | Newest converter: adds JianpuASCII jianpu (numbered notation) rendering. |
 | `chordpro2pdf_v3_1.py` | Current converter (default). |
 | `chordpro2pdf_v3.py` | Previous converter version, kept as fallback. |
 | `chordpro2pdf_v2.py` | Previous converter version, kept as fallback. |
@@ -63,6 +70,15 @@ python transpose_cho.py song.cho TARGET_KEY [output.cho]
   original key. Set entries' `keyOfset` is applied as a transposition.
 - The converter writes output next to its input — copy inputs into a
   working folder (e.g. `input/`) before running.
+- v3.4 renders jianpu (numbered notation) lyric segments with the
+  JianpuASCII font and HarfBuzz shaping: octave dots centred,
+  double-octave dots stacked, underlines joined. Segments in the
+  compact token format (e.g. `2'1'`, one token per beat) are
+  translated to JianpuASCII syntax at render time; segments already
+  in JianpuASCII syntax (e.g. `2'/1'/`) are used as-is. Shaped
+  widths keep chords aligned over the melody. Tradeoffs: jianpu
+  text extracts as private-use glyphs, segments run ~15–20% wider,
+  and triplets get underlines without a bracket mark.
 
 ## Version history
 
@@ -80,3 +96,8 @@ python transpose_cho.py song.cho TARGET_KEY [output.cho]
   brackets kept literal, header right cell widens so Key/BPM/Time
   never folds, subtitle format "Name (Lyricist: .. / Composer: ..)"
   with bottom-justified Key/BPM/Time.
+- **v3.4** — jianpu segments rendered via the JianpuASCII font +
+  HarfBuzz shaping (`uharfbuzz`), token-format segments translated
+  at render time, shaped widths for chord alignment, graceful
+  fallback when the font or `uharfbuzz` is missing; `fit1page.py`
+  copies the extra fonts into its temp dir.
