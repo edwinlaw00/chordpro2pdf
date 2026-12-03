@@ -22,8 +22,9 @@ set converter that merges a whole set into one PDF.
 
 | Script | Purpose |
 |---|---|
-| `chordpro2pdf_v3_4.py` | Newest converter: adds JianpuASCII jianpu (numbered notation) rendering. |
-| `chordpro2pdf_v3_1.py` | Current converter (default). |
+| `chordpro2pdf_v3_5.py` | Newest converter: credits-line language/combined-credit rules, tighter header gap. |
+| `chordpro2pdf_v3_4.py` | Current converter (default): JianpuASCII jianpu (numbered notation) rendering. |
+| `chordpro2pdf_v3_1.py` | Previous converter version, kept as fallback. |
 | `chordpro2pdf_v3.py` | Previous converter version, kept as fallback. |
 | `chordpro2pdf_v2.py` | Previous converter version, kept as fallback. |
 | `chordpro2pdf.py` / `chordpro2pdf_v1.py` | Original v1 converter, preserved unchanged. |
@@ -101,3 +102,7 @@ python transpose_cho.py song.cho TARGET_KEY [output.cho]
   at render time, shaped widths for chord alignment, graceful
   fallback when the font or `uharfbuzz` is missing; `fit1page.py`
   copies the extra fonts into its temp dir.
+- **v3.5** — credits line: same lyricist/composer collapses to one
+  combined credit; Chinese credit labels (詞/曲) when the title or
+  artist contains Chinese characters; tighter gap under the header
+  rule.
