@@ -4,7 +4,8 @@ Convert ChordPro (`.cho`) lead sheets to print-ready PDFs, with a
 fit-to-one-page mode, a chord transposer, and a SongBook Pro (`.sbp`)
 set converter that merges a whole set into one PDF.
 
-Latest: v3.6 (`chordpro2pdf_v3_6.py`) — angle-bracket italics,
+Latest: v3.7 (`chordpro2pdf_v3_7.py`) — more vertical space between
+lines inside section boxes. v3.6 added angle-bracket italics,
 section-reference pills in remarks, capo (with shape-key chord
 transposition), original-key display, and year after the title.
 
