@@ -13,7 +13,7 @@ If nothing reaches 1 page by the floor, the smallest attempt is saved as
 <stem>_<cols>col_fit.pdf and its page count is reported.
 
 Usage: fit1page.py /path/to/song.cho [1|2|auto] [--converter PATH]
-(columns default auto; converter default chordpro2pdf_v3_4.py — pass
+(columns default auto; converter default chordpro2pdf_v3_6.py — pass
 --converter chordpro2pdf.py for the preserved v1 fallback. v2 supports
 auto columns and theme.json colours; theme.json is copied into the
 temp dir too.)
@@ -31,7 +31,7 @@ from pypdf import PdfReader
 HERE = Path(__file__).resolve().parent
 # Default converter is v2 (Edwin approved 2026-11-25); v1 preserved as
 # fallback via --converter chordpro2pdf.py.
-ORIGINAL = HERE / "chordpro2pdf_v3_4.py"
+ORIGINAL = HERE / "chordpro2pdf_v3_6.py"
 FONTS = ["NotoSansTC-Regular.ttf", "NotoSansTC-Bold.ttf",
          "LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf",
          "JianpuASCII.ttf"]

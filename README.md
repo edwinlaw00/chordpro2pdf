@@ -4,6 +4,10 @@ Convert ChordPro (`.cho`) lead sheets to print-ready PDFs, with a
 fit-to-one-page mode, a chord transposer, and a SongBook Pro (`.sbp`)
 set converter that merges a whole set into one PDF.
 
+Latest: v3.6 (`chordpro2pdf_v3_6.py`) — angle-bracket italics,
+section-reference pills in remarks, capo (with shape-key chord
+transposition), original-key display, and year after the title.
+
 ## Requirements
 
 - Python 3 with `reportlab` and `pypdf`
@@ -22,7 +26,7 @@ set converter that merges a whole set into one PDF.
 
 | Script | Purpose |
 |---|---|
-| `chordpro2pdf_v3_5.py` | Newest converter: credits-line language/combined-credit rules, tighter header gap. |
+| `chordpro2pdf_v3_6.py` | Newest converter: credits-line language/combined-credit rules, tighter header gap. |
 | `chordpro2pdf_v3_4.py` | Current converter (default): JianpuASCII jianpu (numbered notation) rendering. |
 | `chordpro2pdf_v3_1.py` | Previous converter version, kept as fallback. |
 | `chordpro2pdf_v3.py` | Previous converter version, kept as fallback. |

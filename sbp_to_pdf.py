@@ -79,7 +79,7 @@ Run via ./sbp_convert.sh, which uses the converter venv.
 
 Defaults:
   - --cols auto, fit each song to 1 page, display actual key from .sbp.
-  - --converter defaults to chordpro2pdf_v3_4.py (auto columns, theme
+  - --converter defaults to chordpro2pdf_v3_6.py (auto columns, theme
     colours, header labels omitted when a value is missing); pass
     --converter chordpro2pdf.py for the preserved v1 fallback.
   - BPM / time (Fix 1, 2026-11-25): SongBook TempoInt / timeSig first,
@@ -273,7 +273,7 @@ def set_tag(text: str, name: str, value: str | None) -> str:
 
 def convert_one(cho: Path, cols: str, fit: bool, converter: Path | None = None) -> Path:
     """Convert one .cho via the converter; return the PDF path."""
-    converter = converter or (HERE / "chordpro2pdf_v3_4.py")
+    converter = converter or (HERE / "chordpro2pdf_v3_6.py")
     out_dir = HERE / "output"
     out_dir.mkdir(exist_ok=True)
     # v2 in auto mode names outputs by the resolved column count.
@@ -321,7 +321,7 @@ def main() -> int:
     ap.add_argument("--cols", choices=["1", "2", "auto"], default="auto",
                     help="Columns per song (default auto; auto needs converter v2)")
     ap.add_argument("--converter", default=None,
-                    help="Converter script path (default chordpro2pdf_v3_4.py; use chordpro2pdf.py for the v1 fallback)")
+                    help="Converter script path (default chordpro2pdf_v3_6.py; use chordpro2pdf.py for the v1 fallback)")
     ap.add_argument("--no-fit", action="store_true", help="Do not fit each song to 1 page")
     ap.add_argument("--no-sbp-key", action="store_true",
                     help="Ignore the .sbp numeric key; display the content {key:} only (old behaviour)")
@@ -332,14 +332,14 @@ def main() -> int:
     ap.add_argument("--work", default=None, help="Work folder for extracted .cho files")
     args = ap.parse_args()
 
-    converter = Path(args.converter) if args.converter else (HERE / "chordpro2pdf_v3_4.py")
+    converter = Path(args.converter) if args.converter else (HERE / "chordpro2pdf_v3_6.py")
     if not converter.is_absolute():
         converter = (HERE / converter).resolve()
     if not converter.is_file():
         print(f"Converter not found: {converter}")
         return 2
     if args.cols == "auto" and converter.name == "chordpro2pdf.py":
-        print("Error: --cols auto needs converter v2 or v3 (pass --converter chordpro2pdf_v3_4.py).")
+        print("Error: --cols auto needs converter v2 or v3 (pass --converter chordpro2pdf_v3_6.py).")
         return 2
 
     sbp_path = Path(args.sbp)
@@ -476,6 +476,23 @@ def main() -> int:
         _url = (song.get("Url") or "").strip()
         if _url and not re.search(r"\{url:", final_text, re.IGNORECASE):
             final_text = set_tag(final_text, "url", _url)
+        # v3.6: Capo (set entry's in set mode, else song's). Chords are
+        # transposed DOWN by the capo (shape chords); {key:} stays the
+        # sounding key; header shows "Capo: N (shape key)".
+        if capo and display_whole and not re.search(r"\{capo:", final_text, re.IGNORECASE):
+            shape_whole = target_key_for_offset(display_whole, -capo)
+            try:
+                final_text = transpose_cho(final_text, shape_whole)
+                final_text = set_key_label(final_text, display_whole)
+                final_text = set_tag(final_text, "capo", f"{capo} ({shape_whole})")
+            except ValueError as e:
+                note = (note + " " if note else "") + f"WARNING: capo transpose failed ({e}); chords untransposed"
+                final_text = set_tag(final_text, "capo", str(capo))
+        # v3.6: original key = content {key:} when it differs from the
+        # displayed play key (for_pdf copy only).
+        if content_key and display_whole and content_key != display_whole \
+                and not re.search(r"\{origkey:", final_text, re.IGNORECASE):
+            final_text = set_tag(final_text, "origkey", content_key)
 
         final_cho = for_pdf / f"{stem}.cho"
         final_cho.write_text(final_text, encoding="utf-8")

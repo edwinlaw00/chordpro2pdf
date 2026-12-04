@@ -8,4 +8,4 @@
 # v2 is single-file only (Fix 3); v1 (fallback) also supports folder mode.
 set -euo pipefail
 cd "$(dirname "$0")"
-exec .venv/bin/python "${CHORDPRO_CONVERTER:-chordpro2pdf_v3_4.py}" "$@"
+exec .venv/bin/python "${CHORDPRO_CONVERTER:-chordpro2pdf_v3_6.py}" "$@"
