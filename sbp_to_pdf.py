@@ -79,7 +79,7 @@ Run via ./sbp_convert.sh, which uses the converter venv.
 
 Defaults:
   - --cols auto, fit each song to 1 page, display actual key from .sbp.
-  - --converter defaults to chordpro2pdf_v3_7.py (auto columns, theme
+  - --converter defaults to chordpro2pdf_v3_8.py (auto columns, theme
     colours, header labels omitted when a value is missing); pass
     --converter chordpro2pdf.py for the preserved v1 fallback.
   - BPM / time (Fix 1, 2026-11-25): SongBook TempoInt / timeSig first,
@@ -273,7 +273,7 @@ def set_tag(text: str, name: str, value: str | None) -> str:
 
 def convert_one(cho: Path, cols: str, fit: bool, converter: Path | None = None) -> Path:
     """Convert one .cho via the converter; return the PDF path."""
-    converter = converter or (HERE / "chordpro2pdf_v3_7.py")
+    converter = converter or (HERE / "chordpro2pdf_v3_8.py")
     out_dir = HERE / "output"
     out_dir.mkdir(exist_ok=True)
     # v2 in auto mode names outputs by the resolved column count.
@@ -321,7 +321,7 @@ def main() -> int:
     ap.add_argument("--cols", choices=["1", "2", "auto"], default="auto",
                     help="Columns per song (default auto; auto needs converter v2)")
     ap.add_argument("--converter", default=None,
-                    help="Converter script path (default chordpro2pdf_v3_7.py; use chordpro2pdf.py for the v1 fallback)")
+                    help="Converter script path (default chordpro2pdf_v3_8.py; use chordpro2pdf.py for the v1 fallback)")
     ap.add_argument("--no-fit", action="store_true", help="Do not fit each song to 1 page")
     ap.add_argument("--no-sbp-key", action="store_true",
                     help="Ignore the .sbp numeric key; display the content {key:} only (old behaviour)")
@@ -332,14 +332,14 @@ def main() -> int:
     ap.add_argument("--work", default=None, help="Work folder for extracted .cho files")
     args = ap.parse_args()
 
-    converter = Path(args.converter) if args.converter else (HERE / "chordpro2pdf_v3_7.py")
+    converter = Path(args.converter) if args.converter else (HERE / "chordpro2pdf_v3_8.py")
     if not converter.is_absolute():
         converter = (HERE / converter).resolve()
     if not converter.is_file():
         print(f"Converter not found: {converter}")
         return 2
     if args.cols == "auto" and converter.name == "chordpro2pdf.py":
-        print("Error: --cols auto needs converter v2 or v3 (pass --converter chordpro2pdf_v3_7.py).")
+        print("Error: --cols auto needs converter v2 or v3 (pass --converter chordpro2pdf_v3_8.py).")
         return 2
 
     sbp_path = Path(args.sbp)
@@ -435,11 +435,19 @@ def main() -> int:
 
         src_match = KEY_RE.search(content)
         content_key = src_match.group(1).strip() if src_match else ""
+        # v3.8 (Edwin, 2026-12-04): {basekey:} = the actual key string of
+        # the stored chords (modulation base). When present it replaces
+        # {key:} as the string aligned to the SongBook numeric key;
+        # {key:} stays the original for "(orig ...)" display. Changing
+        # the key in SongBook Pro's UI still works with no content edit.
+        base_match = re.search(r"\{basekey:\s*([^}]*)\}", content, re.IGNORECASE)
+        base_key = base_match.group(1).strip() if base_match else ""
+        actual_src = base_key if base_key else content_key
         sbp_key_name = None if args.no_sbp_key else decode_sbp_key(song.get("key"))
         if sbp_key_name:
-            actual_whole = align_whole_key(content_key, sbp_key_name)
+            actual_whole = align_whole_key(actual_src, sbp_key_name)
         else:
-            actual_whole = content_key
+            actual_whole = actual_src
 
         note = ""
         if actual_whole:
@@ -505,7 +513,7 @@ def main() -> int:
             note = f"{note} — {ks_note}" if note else ks_note
         summary.append((idx, name, content_key, song.get("key"), sbp_key_name, offset, display_whole, capo, pages, note))
         sbp_part = f"sbp {song.get('key')}={sbp_key_name}" if sbp_key_name else "sbp key n/a"
-        print(f"  {idx}. {name} — content {{key: {content_key or '(blank)'}}}, {sbp_part}, offset {offset:+d}"
+        print(f"  {idx}. {name} — content {{key: {content_key or '(blank)'}}}{f' {{basekey: {base_key}}}' if base_key else ''}, {sbp_part}, offset {offset:+d}"
               f" -> display {display_whole or '(blank)'}, BPM {bpm or '(none)'} ({bpm_source}),"
               f" Time {time_sig or '(none)'} ({time_source})"
               f"{f' capo {capo}' if capo else ''} — {pages} page(s){' — ' + note if note else ''}")

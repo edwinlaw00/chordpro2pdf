@@ -4,10 +4,15 @@ Convert ChordPro (`.cho`) lead sheets to print-ready PDFs, with a
 fit-to-one-page mode, a chord transposer, and a SongBook Pro (`.sbp`)
 set converter that merges a whole set into one PDF.
 
-Latest: v3.7 (`chordpro2pdf_v3_7.py`) — more vertical space between
-lines inside section boxes. v3.6 added angle-bracket italics,
-section-reference pills in remarks, capo (with shape-key chord
-transposition), original-key display, and year after the title.
+Latest: v3.8 (`chordpro2pdf_v3_8.py`) — measured vertical spacing
+(distributes leftover page height across inter-line spacers, cap
++6pt each), horizontal character spacing (+1.5pt, 1-column only,
+when the widest line uses under 70% of the width), `{basekey:}`
+support in the set converter, and the `詞/曲` credit label. v3.7
+added fixed extra line spacing inside section boxes. v3.6 added
+angle-bracket italics, section-reference pills in remarks, capo
+(with shape-key chord transposition), original-key display, and
+year after the title.
 
 ## Requirements
 
@@ -111,3 +116,11 @@ python transpose_cho.py song.cho TARGET_KEY [output.cho]
   combined credit; Chinese credit labels (詞/曲) when the title or
   artist contains Chinese characters; tighter gap under the header
   rule.
+- **v3.7** — fixed extra line spacing inside section boxes (lyric
+  leading 16.5 → 19.5, inter-line spacer 2 → 5).
+- **v3.8** — measured vertical spacing (leftover page height
+  distributed across inter-line spacers, cap +6pt each, replacing
+  the v3.7 fixed bump); horizontal character spacing (+1.5pt,
+  1-column only, when the widest line uses under 70% of the column
+  width); `{basekey:}` support in the set converter (actual key is
+  `{basekey:}` if present, else `{key:}`); `詞/曲` credit label.
