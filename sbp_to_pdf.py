@@ -40,13 +40,15 @@ touched: this script only orchestrates the existing pieces —
   5. Combine   : the per-song PDFs are merged with pypdf in set order into
                  a single PDF.
 
-Song-level KeyShift: a song record may carry a non-zero KeyShift (seen
-2026-11-25: 愛在陽光空氣中, key F, KeyShift 9). Edwin verified in SongBook
-that this song shows F as BOTH its played key and its original key, so
-KeyShift is NOT a display transposition and must be IGNORED (its meaning
-is unknown — possibly a stale/internal value). It is flagged in the run
-summary when non-zero; --apply-keyshift exists only as an opt-in override
-and should not be used unless Edwin says otherwise for a specific file.
+Song-level KeyShift: HONOURED by default (Edwin, 2026-12-17: "Honour
+keyshift if the info exist from now on"). A non-zero KeyShift is added
+to the song's offset (on top of any set keyOfset) and noted in the run
+summary. This supersedes the 2026-11-25 rule (愛在陽光空氣中, KeyShift 9,
+showed F as both played and original key, so KeyShift was ignored);
+counter-evidence 2026-12-06 (每當變幻時 play key = numeric + KeyShift)
+and 2026-12-17 (如願 KeyShift +3) led Edwin to flip the rule.
+--ignore-keyshift restores the old behaviour for a specific file;
+--apply-keyshift is accepted as a no-op for compatibility.
 
 SongBook numeric key decoding (song["key"]):
   SongBook Pro stores the key as an undocumented numeric code. The mapping
@@ -326,7 +328,9 @@ def main() -> int:
     ap.add_argument("--no-sbp-key", action="store_true",
                     help="Ignore the .sbp numeric key; display the content {key:} only (old behaviour)")
     ap.add_argument("--apply-keyshift", action="store_true",
-                    help="Add each song's KeyShift to its offset (default: ignore KeyShift — verified 2026-11-25 not to be a display transposition)")
+                    help="Accepted for compatibility; KeyShift is honoured by default since 2026-12-17")
+    ap.add_argument("--ignore-keyshift", action="store_true",
+                    help="Ignore song KeyShift (pre-2026-12-17 behaviour)")
     ap.add_argument("--set", dest="set_sel", default=None, help="Set name or 0-based index (default: first set)")
     ap.add_argument("--out", default=None, help="Combined PDF output path")
     ap.add_argument("--work", default=None, help="Work folder for extracted .cho files")
@@ -373,9 +377,9 @@ def main() -> int:
             plan.append((song, e.get("keyOfset", 0) or 0, e.get("Capo", 0) or 0))
     else:
         set_name = sbp_path.stem
-        # No sets: no set offset. KeyShift is ignored (verified 2026-11-25
-        # not to be a display transposition) unless --apply-keyshift.
-        plan = [(s, (s.get("KeyShift", 0) or 0) if args.apply_keyshift else 0,
+        # No sets: no set offset. KeyShift honoured by default
+        # (Edwin, 2026-12-17) unless --ignore-keyshift.
+        plan = [(s, 0 if args.ignore_keyshift else (s.get("KeyShift", 0) or 0),
                  s.get("Capo", 0) or 0) for s in data.get("songs", [])]
 
     if not plan:
@@ -416,22 +420,18 @@ def main() -> int:
         extracted = work / f"{stem}.cho"
         extracted.write_text(content, encoding="utf-8")  # verbatim, {key:} untouched
 
-        # Song-level KeyShift: verified NOT a display transposition
-        # (Edwin, 2026-11-25) — ignored unless --apply-keyshift.
+        # Song-level KeyShift: honoured by default (Edwin, 2026-12-17),
+        # added on top of any set keyOfset; --ignore-keyshift opts out.
+        # (No-set mode already folded KeyShift into the plan offset.)
         keyshift = song.get("KeyShift", 0) or 0
-        effective_offset = offset
         ks_note = ""
         if keyshift:
-            if in_set_mode and args.apply_keyshift:
-                effective_offset = offset + keyshift
-                ks_note = f"KeyShift {keyshift:+d} applied (--apply-keyshift)"
-            elif in_set_mode:
-                ks_note = f"NOTE: song KeyShift {keyshift:+d} ignored (verified not a display transposition)"
-            elif args.apply_keyshift:
-                ks_note = f"KeyShift {keyshift:+d} applied (--apply-keyshift)"
+            if args.ignore_keyshift:
+                ks_note = f"NOTE: song KeyShift {keyshift:+d} ignored (--ignore-keyshift)"
             else:
-                ks_note = f"NOTE: song KeyShift {keyshift:+d} ignored (verified not a display transposition)"
-        offset = effective_offset
+                if in_set_mode:
+                    offset = offset + keyshift
+                ks_note = f"KeyShift {keyshift:+d} applied"
 
         src_match = KEY_RE.search(content)
         content_key = src_match.group(1).strip() if src_match else ""

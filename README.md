@@ -4,11 +4,16 @@ Convert ChordPro (`.cho`) lead sheets to print-ready PDFs, with a
 fit-to-one-page mode, a chord transposer, and a SongBook Pro (`.sbp`)
 set converter that merges a whole set into one PDF.
 
-Latest: v3.8 (`chordpro2pdf_v3_8.py`) — measured vertical spacing
-(distributes leftover page height across inter-line spacers, cap
-+6pt each), horizontal character spacing (+1.5pt, 1-column only,
-when the widest line uses under 70% of the width), `{basekey:}`
-support in the set converter, and the `詞/曲` credit label. v3.7
+Latest: v3.9 (`chordpro2pdf_v3_9.py`) — ASCPu numbered-notation
+melody segments render as drawn printed jianpu (centred/stacked
+octave dots, joined underlines, tie arcs, triplet marks as vector
+graphics). The set converter now honours SongBook `KeyShift` by
+default. v3.8 remains the default converter. v3.8 added measured
+vertical spacing (distributes leftover page height across
+inter-line spacers, cap +6pt each), horizontal character spacing
+(+1.5pt, 1-column only, when the widest line uses under 70% of the
+width), `{basekey:}` support in the set converter, and the `詞/曲`
+credit label. v3.7
 added fixed extra line spacing inside section boxes. v3.6 added
 angle-bracket italics, section-reference pills in remarks, capo
 (with shape-key chord transposition), original-key display, and
@@ -124,3 +129,9 @@ python transpose_cho.py song.cho TARGET_KEY [output.cho]
   1-column only, when the widest line uses under 70% of the column
   width); `{basekey:}` support in the set converter (actual key is
   `{basekey:}` if present, else `{key:}`); `詞/曲` credit label.
+- **v3.9** — ASCPu melody segments (strict grid, one token = one
+  beat, `0` rest, `-` continuation) render drawn: centred/stacked
+  octave dots, joined underlines, one wide tie arc per dash run
+  (crossing barlines), triplet `3`; curly `’` counts as `'`.
+  Set converter honours SongBook `KeyShift` by default
+  (`--ignore-keyshift` opts out). Not yet the default.
