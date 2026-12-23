@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
-"""Fit-to-1-page mode for the ChordPro converter (on demand).
+"""Fit-to-1-page for the ChordPro converter (on demand).
 
 Keeps Edwin's original chordpro2pdf.py completely untouched. This wrapper:
-  1. Copies the .cho file and the Noto Sans TC fonts into a temp dir.
-  2. Generates scaled copies of the original script (font sizes, leading and
-     the lyric-size assignments multiplied by a factor), starting at 1.15
-     (fill-the-page: short songs print larger) and stepping down by 0.03
-     to a floor of 0.70.
-  3. Runs the first scaled copy whose output is exactly 1 page and copies the
-     result to output/<stem>_<cols>col_1page.pdf.
+  1. Copies the .cho file and the fonts into a temp dir.
+  2. Runs the converter at font-scale factors starting at 1.15
+     (fill-the-page: short songs print larger), stepping down by 0.03
+     to a floor of 0.70. Converters with --scale support (v4.0+) are run
+     as-is with --scale FACTOR; older converters fall back to the legacy
+     regex source-scaling (scaled copy in the temp dir, theme.json
+     copied alongside).
+  3. The first run whose output is exactly 1 page (and not OVERFLOW) is
+     copied to output/<stem>_<cols>col_1page.pdf.
 If nothing reaches 1 page by the floor, the smallest attempt is saved as
 <stem>_<cols>col_fit.pdf and its page count is reported.
 
 Usage: fit1page.py /path/to/song.cho [1|2|auto] [--converter PATH]
-(columns default auto; converter default chordpro2pdf_v3_8.py — pass
---converter chordpro2pdf.py for the preserved v1 fallback. v2 supports
-auto columns and theme.json colours; theme.json is copied into the
-temp dir too.)
+       [--mode normal|equal|lyrics]
+(columns default auto; converter default chordpro2pdf_v4_0.py — pass
+--converter chordpro2pdf.py for the preserved v1 fallback.)
 Run via ./convert_fit.sh, which uses the converter venv.
 """
+import argparse
 import re
 import shutil
 import subprocess
@@ -29,9 +31,9 @@ from pathlib import Path
 from pypdf import PdfReader
 
 HERE = Path(__file__).resolve().parent
-# Default converter is v2 (Edwin approved 2026-11-25); v1 preserved as
-# fallback via --converter chordpro2pdf.py.
-ORIGINAL = HERE / "chordpro2pdf_v3_8.py"
+# Default converter is v3.8 (Edwin approved 2026-12-08); older versions
+# preserved as fallbacks via --converter.
+ORIGINAL = HERE / "chordpro2pdf_v4_0.py"
 FONTS = ["NotoSansTC-Regular.ttf", "NotoSansTC-Bold.ttf",
          "LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf",
          "JianpuASCII.ttf"]
@@ -40,7 +42,16 @@ FONTS = ["NotoSansTC-Regular.ttf", "NotoSansTC-Bold.ttf",
 FACTORS = [round(1.15 - 0.03 * i, 2) for i in range(16)]  # 1.15 .. 0.70
 
 
+def supports_scale(converter: Path) -> bool:
+    """v4.0+ converters accept --scale; older ones need regex scaling."""
+    try:
+        return '"--scale"' in converter.read_text(encoding="utf-8")
+    except OSError:
+        return False
+
+
 def scaled_source(factor: float, converter: Path = ORIGINAL) -> str:
+    """Legacy path for pre-v4.0 converters: rewrite font sizes in source."""
     src = converter.read_text(encoding="utf-8")
 
     def scale(m: re.Match) -> str:
@@ -60,25 +71,24 @@ def page_count(pdf: Path) -> int:
 
 
 def main() -> int:
-    args = sys.argv[1:]
-    converter = ORIGINAL
-    if "--converter" in args:
-        i = args.index("--converter")
-        if i + 1 >= len(args):
-            print("Usage: fit1page.py /path/to/song.cho [1|2|auto] [--converter PATH]")
-            return 2
-        converter = Path(args[i + 1])
-        if not converter.is_absolute():
-            converter = (HERE / converter).resolve()
-        args = args[:i] + args[i + 2:]
-    if len(args) < 1:
-        print("Usage: fit1page.py /path/to/song.cho [1|2|auto] [--converter PATH]")
-        return 2
-    cho = Path(args[0]).resolve()
-    cols = args[1] if len(args) > 1 else "auto"
-    if cols not in ("1", "2", "auto"):
-        print(f"Columns must be 1, 2 or auto (got {cols!r})")
-        return 2
+    ap = argparse.ArgumentParser(
+        prog="fit1page.py",
+        description="Fit a ChordPro song to 1 page by font scaling.")
+    ap.add_argument("song", help="Path to the .cho file")
+    ap.add_argument("cols", nargs="?", default="auto", choices=["1", "2", "auto"],
+                    help="Columns: 1, 2 or auto (default auto)")
+    ap.add_argument("--converter", default=None,
+                    help="Converter script (default chordpro2pdf_v4_0.py)")
+    ap.add_argument("--mode", choices=["normal", "equal", "lyrics"], default="normal",
+                    help="Output mode (default normal; equal forces 1 column, needs v4.0)")
+    args = ap.parse_args()
+
+    cho = Path(args.song).resolve()
+    cols = args.cols
+    mode = args.mode
+    converter = Path(args.converter) if args.converter else ORIGINAL
+    if not converter.is_absolute():
+        converter = (HERE / converter).resolve()
     if not cho.is_file():
         print(f"Input not found: {cho}")
         return 2
@@ -88,6 +98,7 @@ def main() -> int:
 
     out_dir = HERE / "output"
     out_dir.mkdir(exist_ok=True)
+    use_scale = supports_scale(converter)
 
     def produced_candidates(work: Path):
         # v2 in auto mode names the output by the resolved column count.
@@ -105,19 +116,29 @@ def main() -> int:
         work = Path(tmp)
         for f in FONTS:
             shutil.copy(HERE / f, work / f)
-        theme = HERE / "theme.json"
-        if theme.is_file():
-            shutil.copy(theme, work / "theme.json")
+        if not use_scale:
+            # Legacy scaled copy reads theme.json next to itself.
+            theme = HERE / "theme.json"
+            if theme.is_file():
+                shutil.copy(theme, work / "theme.json")
         shutil.copy(cho, work / cho.name)
 
         best_pdf, best_pages, best_factor = None, None, None
         for factor in FACTORS:
-            (work / "chordpro2pdf_fit.py").write_text(scaled_source(factor, converter), encoding="utf-8")
             for cand in produced_candidates(work):
                 if cand.exists():
                     cand.unlink()
+            if use_scale:
+                _cmd = [sys.executable, str(converter), cho.name, cols,
+                        "--scale", f"{factor:.2f}"]
+            else:
+                (work / "chordpro2pdf_fit.py").write_text(
+                    scaled_source(factor, converter), encoding="utf-8")
+                _cmd = [sys.executable, "chordpro2pdf_fit.py", cho.name, cols]
+            if mode != "normal":
+                _cmd += ["--mode", mode]
             run = subprocess.run(
-                [sys.executable, "chordpro2pdf_fit.py", cho.name, cols],
+                _cmd,
                 cwd=work, capture_output=True, text=True,
             )
             produced = next((c for c in produced_candidates(work) if c.exists()), None)

@@ -81,7 +81,7 @@ Run via ./sbp_convert.sh, which uses the converter venv.
 
 Defaults:
   - --cols auto, fit each song to 1 page, display actual key from .sbp.
-  - --converter defaults to chordpro2pdf_v3_8.py (auto columns, theme
+  - --converter defaults to chordpro2pdf_v4_0.py (auto columns, theme
     colours, header labels omitted when a value is missing); pass
     --converter chordpro2pdf.py for the preserved v1 fallback.
   - BPM / time (Fix 1, 2026-11-25): SongBook TempoInt / timeSig first,
@@ -99,183 +99,34 @@ Defaults:
   - Individual song PDFs stay in output/ as produced by the converter.
 """
 import argparse
-import json
 import re
 import shutil
 import subprocess
 import sys
-import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from transpose_cho import (  # noqa: E402
-    BASE_PC,
-    FLAT_KEYS,
-    FLAT_NAMES,
-    KEY_RE,
-    SHARP_NAMES,
-    parse_key_root,
-    transpose_cho,
+from transpose_cho import transpose_cho  # noqa: E402
+from sbp_common import (  # noqa: E402
+    choose_bpm,
+    choose_time,
+    key_plan,
+    load_sbp,
+    load_sbp_pdf,
+    plan_set,
+    resolve_offset,
+    safe_stem,
+    set_key_label,
+    set_tag,
+    target_key_for_offset,
 )
 from pypdf import PdfReader, PdfWriter  # noqa: E402
 
-# Preferred standard key spellings by pitch class (C=0).
-MAJOR_BY_PC = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
-MINOR_BY_PC = ["Cm", "C#m", "Dm", "Ebm", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm"]
-
-
-def decode_sbp_key(n) -> str | None:
-    """Decode SongBook Pro's numeric song key. See module docstring."""
-    if not isinstance(n, int) or isinstance(n, bool):
-        return None
-    if 0 <= n <= 11:  # major, chromatic from A (A=0 ... G=10)
-        return MAJOR_BY_PC[(n + 9) % 12]
-    if 12 <= n <= 23:  # minor, relative-minor order (F#m=12 ... Fm=23)
-        return MINOR_BY_PC[(n - 12 + 6) % 12]
-    return None
-
-
-def load_sbp(path: Path) -> dict:
-    with zipfile.ZipFile(path) as z:
-        names = z.namelist()
-        if "dataFile.txt" not in names:
-            raise ValueError(f"No dataFile.txt inside {path.name} (found: {names})")
-        raw = z.read("dataFile.txt").decode("utf-8")
-    # First line is a version string ("1.0"); the rest is JSON. Tolerate a
-    # file that is pure JSON too. strict=False: SongBook sometimes writes
-    # literal control characters (e.g. raw newlines) inside JSON strings
-    # (seen in 2026-12-17_MNW_Dinner__2026-12-17.sbp).
-    try:
-        return json.loads(raw, strict=False)
-    except json.JSONDecodeError:
-        return json.loads("\n".join(raw.splitlines()[1:]), strict=False)
-
-
-def load_sbp_pdf(path: Path, pdf_name: str) -> bytes | None:
-    """Return the bytes of an attached PDF song (pdf/<name>) from the .sbp."""
-    with zipfile.ZipFile(path) as z:
-        for candidate in (f"pdf/{pdf_name}", pdf_name):
-            if candidate in z.namelist():
-                return z.read(candidate)
-    return None
-
-
-def safe_stem(name: str) -> str:
-    stem = re.sub(r'[\\/:*?"<>|]', "_", name.strip())
-    stem = re.sub(r"\s+", "_", stem)
-    return stem.strip("._") or "song"
-
-
-def target_key_for_offset(source_whole: str, offset: int) -> str:
-    """Transpose every '>'-part of a source key string by `offset` semitones."""
-    parts = []
-    for part in source_whole.split(">"):
-        part = part.strip()
-        _, pc, is_minor = parse_key_root(part)
-        new_pc = (pc + offset) % 12
-        sharp = SHARP_NAMES[new_pc] + ("m" if is_minor else "")
-        flat = FLAT_NAMES[new_pc] + ("m" if is_minor else "")
-        # Prefer flat spelling when the flat name is a standard flat key.
-        parts.append(flat if flat in FLAT_KEYS or "b" in flat else sharp)
-    return ">".join(parts)
-
-
-def align_whole_key(content_whole: str, sbp_key_name: str) -> str:
-    """Actual whole key: shift content's whole key so part 1 = .sbp key.
-
-    Preserves ">..." modulation parts and their intervals. Blank or
-    unparsable content key -> the .sbp key alone.
-    """
-    if not content_whole:
-        return sbp_key_name
-    parts = [p.strip() for p in content_whole.split(">")]
-    try:
-        _, first_pc, _ = parse_key_root(parts[0])
-        _, sbp_pc, _ = parse_key_root(sbp_key_name)
-    except ValueError:
-        return sbp_key_name
-    shift = (sbp_pc - first_pc) % 12
-    if shift == 0 and len(parts) > 1:
-        return content_whole  # already aligned; keep Edwin's exact spelling
-    out = [sbp_key_name]
-    for part in parts[1:]:
-        out.append(target_key_for_offset(part, shift))
-    return ">".join(out)
-
-
-def set_key_label(text: str, whole_key: str) -> str:
-    """Set every {key:} in text to whole_key, inserting one if none exists."""
-    if KEY_RE.search(text):
-        return KEY_RE.sub(lambda m: "{key: " + whole_key + "}", text)
-    lines = text.splitlines()
-    for i, line in enumerate(lines):
-        if re.match(r"\{\s*title\s*:", line, re.IGNORECASE):
-            lines.insert(i + 1, "{key: " + whole_key + "}")
-            return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
-    return "{key: " + whole_key + "}\n" + text
-
-
-# --- Fix 1 (2026-11-25): BPM / time signature source priority -----------
-# SongBook Pro first (TempoInt / timeSig), then the ChordPro tag
-# ({tempo:} / {time:}), else missing (tag removed; converter v2 then
-# omits the label entirely). TempoInt 0 and timeSig '' count as missing.
-# A {tempo:} tag with no number (e.g. "{tempo: bpm}") counts as missing.
-TEMPO_RE = re.compile(r"\{\s*tempo\s*:\s*([^}]*)\}", re.IGNORECASE)
-TIME_RE = re.compile(r"\{\s*time\s*:\s*([^}]*)\}", re.IGNORECASE)
-
-
-def clean_bpm(value) -> str | None:
-    """First number in a tempo value as a clean string, else None."""
-    if value is None:
-        return None
-    m = re.search(r"\d+(?:\.\d+)?", str(value))
-    if not m:
-        return None
-    num = float(m.group(0))
-    return str(int(num)) if num == int(num) else str(num)
-
-
-def choose_bpm(song: dict, content: str) -> tuple[str | None, str]:
-    """(bpm, source): SongBook TempoInt first, then content {tempo:}."""
-    tempo_int = song.get("TempoInt") or 0
-    if isinstance(tempo_int, (int, float)) and tempo_int > 0:
-        return clean_bpm(tempo_int), "sbp"
-    m = TEMPO_RE.search(content)
-    bpm = clean_bpm(m.group(1)) if m else None
-    return bpm, "content" if bpm else "missing"
-
-
-def choose_time(song: dict, content: str) -> tuple[str | None, str]:
-    """(time_sig, source): SongBook timeSig first, then content {time:}."""
-    sbp_time = (song.get("timeSig") or "").strip()
-    if sbp_time:
-        return sbp_time, "sbp"
-    m = TIME_RE.search(content)
-    content_time = m.group(1).strip() if m else ""
-    return (content_time, "content") if content_time else (None, "missing")
-
-
-def set_tag(text: str, name: str, value: str | None) -> str:
-    """Set every {name:} in text to value, or remove them if value is None.
-    Inserts after {title:} when setting a value and no tag exists."""
-    tag_re = re.compile(r"\{\s*" + re.escape(name) + r"\s*:\s*[^}]*\}", re.IGNORECASE)
-    if value is None:
-        return tag_re.sub("", text)
-    if tag_re.search(text):
-        return tag_re.sub(lambda m: "{" + name + ": " + value + "}", text)
-    lines = text.splitlines()
-    for i, line in enumerate(lines):
-        if re.match(r"\{\s*title\s*:", line, re.IGNORECASE):
-            lines.insert(i + 1, "{" + name + ": " + value + "}")
-            return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
-    return "{" + name + ": " + value + "}\n" + text
-
-
-def convert_one(cho: Path, cols: str, fit: bool, converter: Path | None = None) -> Path:
+def convert_one(cho: Path, cols: str, fit: bool, converter: Path | None = None, mode: str = "normal") -> Path:
     """Convert one .cho via the converter; return the PDF path."""
-    converter = converter or (HERE / "chordpro2pdf_v3_8.py")
+    converter = converter or (HERE / "chordpro2pdf_v4_0.py")
     out_dir = HERE / "output"
     out_dir.mkdir(exist_ok=True)
     # v2 in auto mode names outputs by the resolved column count.
@@ -288,7 +139,7 @@ def convert_one(cho: Path, cols: str, fit: bool, converter: Path | None = None) 
                     stale.unlink()
         run = subprocess.run(
             [sys.executable, str(HERE / "fit1page.py"), str(cho), cols,
-             "--converter", str(converter)],
+             "--converter", str(converter)] + (["--mode", mode] if mode != "normal" else []),
             capture_output=True, text=True,
         )
         print(run.stdout.strip())
@@ -303,7 +154,7 @@ def convert_one(cho: Path, cols: str, fit: bool, converter: Path | None = None) 
     else:
         # Converter writes next to its input; run it on our work copy, then collect.
         run = subprocess.run(
-            [sys.executable, str(converter), str(cho), cols],
+            [sys.executable, str(converter), str(cho), cols] + (["--mode", mode] if mode != "normal" else []),
             cwd=HERE, capture_output=True, text=True,
         )
         if run.returncode != 0:
@@ -323,8 +174,12 @@ def main() -> int:
     ap.add_argument("--cols", choices=["1", "2", "auto"], default="auto",
                     help="Columns per song (default auto; auto needs converter v2)")
     ap.add_argument("--converter", default=None,
-                    help="Converter script path (default chordpro2pdf_v3_8.py; use chordpro2pdf.py for the v1 fallback)")
-    ap.add_argument("--no-fit", action="store_true", help="Do not fit each song to 1 page")
+                    help="Converter script path (default chordpro2pdf_v4_0.py; use chordpro2pdf.py for the v1 fallback)")
+    ap.add_argument("--fit", dest="fit", action="store_true", default=True,
+                    help="Fit each song to 1 page (default; applies to all PDF modes)")
+    ap.add_argument("--no-fit", dest="fit", action="store_false", help="Do not fit each song to 1 page")
+    ap.add_argument("--mode", choices=["normal", "equal", "lyrics"], default="normal",
+                    help="Output mode (default normal; equal forces 1 column, need converter v4.0)")
     ap.add_argument("--no-sbp-key", action="store_true",
                     help="Ignore the .sbp numeric key; display the content {key:} only (old behaviour)")
     ap.add_argument("--apply-keyshift", action="store_true",
@@ -336,14 +191,14 @@ def main() -> int:
     ap.add_argument("--work", default=None, help="Work folder for extracted .cho files")
     args = ap.parse_args()
 
-    converter = Path(args.converter) if args.converter else (HERE / "chordpro2pdf_v3_8.py")
+    converter = Path(args.converter) if args.converter else (HERE / "chordpro2pdf_v4_0.py")
     if not converter.is_absolute():
         converter = (HERE / converter).resolve()
     if not converter.is_file():
         print(f"Converter not found: {converter}")
         return 2
     if args.cols == "auto" and converter.name == "chordpro2pdf.py":
-        print("Error: --cols auto needs converter v2 or v3 (pass --converter chordpro2pdf_v3_8.py).")
+        print("Error: --cols auto needs converter v2 or v3 (pass --converter chordpro2pdf_v4_0.py).")
         return 2
 
     sbp_path = Path(args.sbp)
@@ -352,35 +207,12 @@ def main() -> int:
         return 2
 
     data = load_sbp(sbp_path)
-    songs_by_id = {s.get("Id"): s for s in data.get("songs", [])}
-    sets = data.get("sets", [])
-
-    if sets:
-        if args.set_sel is None:
-            chosen = sets[0]
-        elif args.set_sel.isdigit():
-            chosen = sets[int(args.set_sel)]
-        else:
-            matches = [s for s in sets if s.get("details", {}).get("name") == args.set_sel]
-            if not matches:
-                print(f"No set named {args.set_sel!r}. Sets: {[s.get('details', {}).get('name') for s in sets]}")
-                return 2
-            chosen = matches[0]
-        set_name = chosen.get("details", {}).get("name") or sbp_path.stem
-        entries = sorted(chosen.get("contents", []), key=lambda c: c.get("Order", 0))
-        plan = []
-        for e in entries:
-            song = songs_by_id.get(e.get("SongId"))
-            if song is None:
-                print(f"WARNING: set entry SongId {e.get('SongId')} not found in songs — skipped")
-                continue
-            plan.append((song, e.get("keyOfset", 0) or 0, e.get("Capo", 0) or 0))
-    else:
-        set_name = sbp_path.stem
-        # No sets: no set offset. KeyShift honoured by default
-        # (Edwin, 2026-12-17) unless --ignore-keyshift.
-        plan = [(s, 0 if args.ignore_keyshift else (s.get("KeyShift", 0) or 0),
-                 s.get("Capo", 0) or 0) for s in data.get("songs", [])]
+    set_name, plan, in_set_mode, plan_error = plan_set(
+        data, args.set_sel, sbp_path.stem,
+        honour_keyshift_no_set=not args.ignore_keyshift)
+    if plan_error:
+        print(plan_error)
+        return 2
 
     if not plan:
         print("No songs to convert.")
@@ -390,18 +222,22 @@ def main() -> int:
     for_pdf = work / "for_pdf"
     for_pdf.mkdir(parents=True, exist_ok=True)
 
-    print(f"Set: {set_name} — {len(plan)} song(s), {args.cols} col, fit={'no' if args.no_fit else 'yes'}"
+    print(f"Set: {set_name} — {len(plan)} song(s), {args.cols} col, fit={'yes' if args.fit else 'no'}, mode={args.mode}"
           f"{', sbp-key display OFF' if args.no_sbp_key else ''}")
     pdfs = []
     summary = []
-    in_set_mode = bool(sets)
     for idx, (song, offset, capo) in enumerate(plan, start=1):
         name = song.get("name") or f"Song {song.get('Id')}"
         stem = f"{idx:02d}_{safe_stem(name)}"
         content = song.get("content", "")
 
         # PDF-type songs: include the attached PDF as-is, in set order.
+        # Lyrics-only mode skips them (Edwin, 2026-12-22).
         if song.get("type") == 2 or content.strip().lower().endswith(".pdf"):
+            if args.mode == "lyrics":
+                print(f"  {idx}. {name} — PDF song, skipped in lyrics-only mode")
+                summary.append((idx, name, "(PDF song)", song.get("key"), None, offset, "(skipped)", capo, 0, "PDF song skipped in lyrics-only mode"))
+                continue
             pdf_bytes = load_sbp_pdf(sbp_path, Path(content.strip()).name)
             if pdf_bytes is None:
                 print(f"  {idx}. {name} — WARNING: PDF song but attached PDF not found in .sbp — skipped")
@@ -423,50 +259,29 @@ def main() -> int:
         # Song-level KeyShift: honoured by default (Edwin, 2026-12-17),
         # added on top of any set keyOfset; --ignore-keyshift opts out.
         # (No-set mode already folded KeyShift into the plan offset.)
-        keyshift = song.get("KeyShift", 0) or 0
+        offset, keyshift = resolve_offset(
+            song, offset, in_set_mode, honour_keyshift=not args.ignore_keyshift)
         ks_note = ""
         if keyshift:
             if args.ignore_keyshift:
                 ks_note = f"NOTE: song KeyShift {keyshift:+d} ignored (--ignore-keyshift)"
             else:
-                if in_set_mode:
-                    offset = offset + keyshift
                 ks_note = f"KeyShift {keyshift:+d} applied"
 
-        src_match = KEY_RE.search(content)
-        content_key = src_match.group(1).strip() if src_match else ""
-        # v3.8 (Edwin, 2026-12-04): {basekey:} = the actual key string of
-        # the stored chords (modulation base). When present it replaces
-        # {key:} as the string aligned to the SongBook numeric key;
-        # {key:} stays the original for "(orig ...)" display. Changing
-        # the key in SongBook Pro's UI still works with no content edit.
-        base_match = re.search(r"\{basekey:\s*([^}]*)\}", content, re.IGNORECASE)
-        base_key = base_match.group(1).strip() if base_match else ""
-        actual_src = base_key if base_key else content_key
-        sbp_key_name = None if args.no_sbp_key else decode_sbp_key(song.get("key"))
-        if sbp_key_name:
-            actual_whole = align_whole_key(actual_src, sbp_key_name)
-        else:
-            actual_whole = actual_src
-
+        # Actual/display key ({basekey:} rule, numeric-key alignment,
+        # offset transposition) — shared logic in sbp_common.key_plan.
+        kp = key_plan(song, content, offset, use_sbp_key=not args.no_sbp_key)
+        content_key = kp["content_key"]
+        base_key = kp["base_key"]
+        sbp_key_name = kp["sbp_key_name"]
+        actual_whole = kp["actual_whole"]
+        display_whole = kp["display_whole"]
+        final_text = kp["text"]
         note = ""
-        if actual_whole:
-            display_whole = target_key_for_offset(actual_whole, offset) if offset else actual_whole
-            text_actual = set_key_label(content, actual_whole)
-            if offset:
-                try:
-                    final_text = transpose_cho(text_actual, display_whole)
-                except ValueError as e:
-                    note = f"WARNING: could not transpose ({e}); converted untransposed"
-                    final_text = text_actual
-                    display_whole = actual_whole
-            else:
-                final_text = text_actual
-        else:
-            display_whole = ""
-            final_text = content
-            if offset:
-                note = "WARNING: offset set but no actual key known; converted untransposed"
+        if kp["transpose_error"] is not None:
+            note = f"WARNING: could not transpose ({kp['transpose_error']}); converted untransposed"
+        elif not actual_whole and offset:
+            note = "WARNING: offset set but no actual key known; converted untransposed"
 
         # Fix 1: BPM / time from SongBook first, then content tag, else
         # missing (tag removed from the for_pdf copy only; extracted
@@ -505,8 +320,8 @@ def main() -> int:
         final_cho = for_pdf / f"{stem}.cho"
         final_cho.write_text(final_text, encoding="utf-8")
 
-        pdf = convert_one(final_cho.resolve(), args.cols, fit=not args.no_fit,
-                          converter=converter)
+        pdf = convert_one(final_cho.resolve(), args.cols, fit=args.fit,
+                          converter=converter, mode=args.mode)
         pages = len(PdfReader(str(pdf)).pages)
         pdfs.append(pdf)
         if ks_note:
@@ -519,7 +334,7 @@ def main() -> int:
               f"{f' capo {capo}' if capo else ''} — {pages} page(s){' — ' + note if note else ''}")
 
     cols_label = "auto" if args.cols == "auto" else f"{args.cols}col"
-    out = Path(args.out) if args.out else HERE / "output" / f"{safe_stem(set_name)}_set_{cols_label}{'_1page' if not args.no_fit else ''}.pdf"
+    out = Path(args.out) if args.out else HERE / "output" / f"{safe_stem(set_name)}_set_{cols_label}{'_1page' if args.fit else ''}.pdf"
     writer = PdfWriter()
     for pdf in pdfs:
         writer.append(str(pdf))

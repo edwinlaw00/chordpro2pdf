@@ -4,11 +4,19 @@ Convert ChordPro (`.cho`) lead sheets to print-ready PDFs, with a
 fit-to-one-page mode, a chord transposer, and a SongBook Pro (`.sbp`)
 set converter that merges a whole set into one PDF.
 
-Latest: v3.9 (`chordpro2pdf_v3_9.py`) — ASCPu numbered-notation
+Latest: v4.0 (`chordpro2pdf_v4_0.py`) — output modes: normal,
+equal chord spacing (equal-width bars, chord strip above the lyric,
+1-column), and lyrics-only (large type, first-beat bar marks,
+bar counts for chord-only sections). Fit-to-one-page is an input
+parameter (`--fit`/`--no-fit`) applying to all PDF modes. Embedded
+PDF songs in a set are included as-is in normal/equal modes and
+skipped in lyrics-only mode. Shared set/text logic lives in
+`sbp_common.py`; `sbp_to_text.py` produces accessibility plain-text
+lyrics/chords files. v3.9 added ASCPu numbered-notation
 melody segments render as drawn printed jianpu (centred/stacked
 octave dots, joined underlines, tie arcs, triplet marks as vector
 graphics). The set converter now honours SongBook `KeyShift` by
-default. v3.8 remains the default converter. v3.8 added measured
+default. v4.0 is the default converter (v3.8 kept as fallback). v3.8 added measured
 vertical spacing (distributes leftover page height across
 inter-line spacers, cap +6pt each), horizontal character spacing
 (+1.5pt, 1-column only, when the widest line uses under 70% of the
